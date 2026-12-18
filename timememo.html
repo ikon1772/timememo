@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TimeMemo — 共用行事曆與私密日記</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-warm: #f7f5f0;
+      --card-surface: #ffffff;
+      --ink-primary: #1f2937;
+      --ink-muted: #6b7280;
+      --accent-mint: #0f766e;
+      --accent-coral: #e11d48;
+    }
+    body {
+      font-family: 'Noto Sans TC', 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-warm);
+      color: var(--ink-primary);
+    }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    .calendar-cell { min-height: 92px; }
+    @media (min-width: 768px) {
+      .calendar-cell { min-height: 112px; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased">
+
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-teal-700 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+          TM
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-stone-900">TimeMemo</h1>
+            <span id="syncBadge" class="inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium">
+              <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+              本機模式
+            </span>
+          </div>
+          <p class="text-xs text-stone-500">共用行事曆 × 好友私密日記 · 空間：<span id="spaceLabel" class="font-semibold text-teal-700"></span></p>
+        </div>
+      </div>
+
+      <!-- 右上角操作區 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnAddContact" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium shadow-sm transition cursor-pointer">
+          <span>+ 新增聯絡人</span>
+        </button>
+        <button id="btnContactsDrawer" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-medium transition cursor-pointer">
+          <span>聯絡人</span>
+          <span id="contactCountBadge" class="px-1.5 py-0.5 text-xs rounded-full bg-teal-100 text-teal-800 font-semibold">0</span>
+        </button>
+        <button id="btnShareSync" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-medium transition cursor-pointer">
+          <span>共用與雲端同步</span>
+        </button>
+        <button id="btnProfile" type="button" class="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border border-stone-200 hover:bg-stone-50 transition cursor-pointer">
+          <span id="headerAvatar" class="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold bg-teal-700">?</span>
+          <span id="headerUserName" class="text-sm font-medium text-stone-800 max-w-[110px] truncate">尚未設定</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 提示橫幅 -->
+  <div id="infoBanner" class="bg-teal-50 border-b border-teal-200/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm text-teal-950">
+      <div class="flex items-start sm:items-center gap-2">
+        <span class="shrink-0 mt-0.5 sm:mt-0">💡</span>
+        <span>
+          <strong>跨裝置即時同步：</strong>
+          純靜態 HTTPS 僅保存各自本機資料；若要與朋友同步，請在「共用與雲端同步」使用相同 <strong>?space=</strong> 空間代碼並連線 <strong>Firebase Firestore</strong>，或使用 JSON 匯出/匯入。
+        </span>
+      </div>
+      <button id="btnDismissBanner" type="button" class="self-end sm:self-center text-teal-700 hover:text-teal-900 font-medium shrink-0 cursor-pointer">知道了</button>
+    </div>
+  </div>
+
+  <!-- 主體儀表板 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- 行事曆區 -->
+    <section class="lg:col-span-8 bg-white rounded-3xl border border-stone-200/90 shadow-sm p-4 sm:p-6 flex flex-col">
+      <!-- 年月跳轉列 -->
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnPrevMonth" type="button" class="p-2 rounded-xl border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer" title="上個月">◀</button>
+          <select id="yearSelect" aria-label="選擇年份" class="px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-stone-900 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-teal-600 cursor-pointer"></select>
+          <select id="monthSelect" aria-label="選擇月份" class="px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-stone-900 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-teal-600 cursor-pointer"></select>
+          <button id="btnNextMonth" type="button" class="p-2 rounded-xl border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer" title="下個月">▶</button>
+          <button id="btnToday" type="button" class="px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-medium text-sm transition cursor-pointer">今天</button>
+        </div>
+
+        <div class="flex items-center gap-3 text-xs text-stone-600">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-teal-600"></span>共用行程</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>私密/分享日記</span>
+        </div>
+      </div>
+
+      <!-- 篩選列：作者與可見度 -->
+      <div class="flex flex-wrap items-center gap-2 mb-4 text-xs">
+        <label class="inline-flex items-center gap-1.5 text-stone-600">
+          <span>作者：</span>
+          <select id="authorFilter" class="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-800 font-medium cursor-pointer">
+            <option value="all">全部成員</option>
+          </select>
+        </label>
+        <label class="inline-flex items-center gap-1.5 text-stone-600">
+          <span>可見度：</span>
+          <select id="visibilityFilter" class="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-stone-800 font-medium cursor-pointer">
+            <option value="all">全部</option>
+            <option value="group">群組共用</option>
+            <option value="selected">指定分享</option>
+          </select>
+        </label>
+      </div>
+
+      <!-- 星期標題 -->
+      <div class="grid grid-cols-7 text-center text-xs font-semibold text-stone-500 pb-2 border-b border-stone-100">
+        <div class="text-rose-500">日</div>
+        <div>一</div>
+        <div>二</div>
+        <div>三</div>
+        <div>四</div>
+        <div>五</div>
+        <div class="text-teal-700">六</div>
+      </div>
+
+      <!-- 日曆格 -->
+      <div id="calendarGrid" class="grid grid-cols-7 gap-1.5 sm:gap-2 pt-2 flex-1"></div>
+    </section>
+
+    <!-- 右側：選定日期的行程與日記面板 -->
+    <aside class="lg:col-span-4 flex flex-col gap-5">
+      <div class="bg-white rounded-3xl border border-stone-200/90 shadow-sm p-5 flex flex-col">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-stone-100">
+          <div>
+            <p class="text-xs text-stone-500">選定日期</p>
+            <h2 id="selectedDateTitle" class="text-lg font-bold text-stone-900"></h2>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btnNewEvent" type="button" class="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium cursor-pointer">+ 行程</button>
+            <button id="btnNewDiary" type="button" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium cursor-pointer">+ 日記</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1 bg-stone-100 p-1 rounded-2xl mt-4">
+          <button data-tab="all" class="tab-btn py-1.5 rounded-xl text-xs font-semibold bg-white text-stone-900 shadow-sm cursor-pointer">全部</button>
+          <button data-tab="events" class="tab-btn py-1.5 rounded-xl text-xs font-semibold text-stone-600 hover:text-stone-900 cursor-pointer">行程</button>
+          <button data-tab="diaries" class="tab-btn py-1.5 rounded-xl text-xs font-semibold text-stone-600 hover:text-stone-900 cursor-pointer">日記</button>
+        </div>
+
+        <div id="dayEntriesList" class="mt-4 space-y-3 max-h-[540px] overflow-y-auto scrollbar-thin pr-1"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 首次引導 / 個人檔案 Modal -->
+  <div id="profileModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-xl border border-stone-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="profileModalTitle" class="text-lg font-bold text-stone-900">建立你的個人檔案</h3>
+        <button id="btnCloseProfile" type="button" class="hidden text-stone-400 hover:text-stone-700 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <p class="text-sm text-stone-600 mb-4">
+        首次進入請先填寫你的名字、個人備註與代表色，讓朋友在共用行事曆與日記上清楚看到是誰發表的。
+      </p>
+      <form id="profileForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">你的名字 / 暱稱 *</label>
+          <input id="profileName" type="text" required placeholder="例如：陳品伃" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">個人備註（選填）</label>
+          <input id="profileNote" type="text" placeholder="例如：旅伴 / 設計組" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1.5">代表色</label>
+          <div id="avatarColorPicker" class="flex items-center gap-2.5"></div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-sm shadow-sm transition cursor-pointer">
+          儲存並進入 TimeMemo
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 新增聯絡人 Modal -->
+  <div id="contactModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-xl border border-stone-200">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-stone-900">新增聯絡人</h3>
+        <button id="btnCloseContact" type="button" class="text-stone-400 hover:text-stone-700 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <form id="contactForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">姓名 / 暱稱 *</label>
+          <input id="contactName" type="text" required placeholder="例如：林品翰" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">關係 / 備註</label>
+          <input id="contactRelation" type="text" placeholder="例如：大學同學、旅伴" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">Email 或聯絡方式（選填）</label>
+          <input id="contactEmail" type="text" placeholder="friend@example.com" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-teal-600 text-sm" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btnCancelContact" class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-sm font-medium cursor-pointer">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold cursor-pointer">儲存聯絡人</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 聯絡人側邊抽屜 -->
+  <div id="contactsDrawer" class="fixed inset-0 z-40 hidden justify-end bg-stone-950/40">
+    <div class="bg-white w-full max-w-sm h-full p-6 shadow-2xl flex flex-col">
+      <div class="flex items-center justify-between pb-4 border-b border-stone-100">
+        <h3 class="text-lg font-bold text-stone-900">共用聯絡人</h3>
+        <button id="btnCloseDrawer" type="button" class="text-stone-400 hover:text-stone-700 text-xl cursor-pointer">&times;</button>
+      </div>
+      <div id="contactsList" class="flex-1 overflow-y-auto scrollbar-thin py-4 space-y-2.5"></div>
+      <button id="btnDrawerAddContact" type="button" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold cursor-pointer">
+        + 新增聯絡人
+      </button>
+    </div>
+  </div>
+
+  <!-- 新增/編輯 行程或日記 Modal -->
+  <div id="entryModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-xl border border-stone-200 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="entryModalTitle" class="text-lg font-bold text-stone-900">新增紀錄</h3>
+        <button id="btnCloseEntry" type="button" class="text-stone-400 hover:text-stone-700 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <form id="entryForm" class="space-y-4">
+        <input type="hidden" id="entryId" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">類型</label>
+            <select id="entryType" class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white">
+              <option value="event">📅 共用行程</option>
+              <option value="diary">📔 私密/分享日記</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">日期</label>
+            <input id="entryDate" type="date" required class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">標題 *</label>
+          <input id="entryTitle" type="text" required placeholder="例如：期末報告討論 / 陽明山看夜景" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">時間（選填）</label>
+            <input id="entryTime" type="time" class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">心情 / 標籤</label>
+            <input id="entryMood" type="text" placeholder="例如：開心、充實、咖啡" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">內容 / 回憶 / 規劃</label>
+          <textarea id="entryContent" rows="4" placeholder="寫下活動規劃、集合地點或當天的私密回憶..." class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">分享對象</label>
+          <select id="entryVisibility" class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white">
+            <option value="group">空間內所有朋友共用</option>
+            <option value="selected">僅分享給勾選的聯絡人</option>
+          </select>
+          <div id="entrySharedContacts" class="mt-2 flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btnCancelEntry" class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-sm font-medium cursor-pointer">取消</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold cursor-pointer">儲存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 共用與雲端同步 Modal -->
+  <div id="syncModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 shadow-xl border border-stone-200 max-h-[90vh] overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-stone-900">共用連結與雲端同步設定</h3>
+        <button id="btnCloseSync" type="button" class="text-stone-400 hover:text-stone-700 text-xl cursor-pointer">&times;</button>
+      </div>
+
+      <div class="bg-stone-50 rounded-2xl p-4 space-y-3 border border-stone-200">
+        <label class="block text-xs font-semibold text-stone-700">共用空間代碼（朋友需使用同一個代碼）</label>
+        <div class="flex gap-2">
+          <input id="spaceInput" type="text" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white" />
+          <button id="btnSwitchSpace" type="button" class="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-sm font-medium cursor-pointer">切換空間</button>
+        </div>
+        <div class="flex gap-2">
+          <input id="shareLinkInput" type="text" readonly class="flex-1 px-3 py-2 rounded-xl border border-stone-200 text-xs bg-white text-stone-600" />
+          <button id="btnCopyLink" type="button" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer">複製連結</button>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold text-stone-900">Firebase Firestore 即時同步設定</h4>
+          <button id="btnDisconnectFirebase" type="button" class="text-xs text-rose-600 hover:underline cursor-pointer">切回本機模式</button>
+        </div>
+        <p class="text-xs text-stone-600">貼上 Firebase 專案的 JSON 設定（需啟用 Firestore Database），即可跨裝置即時看到彼此的行程、日記與聯絡人。</p>
+        <textarea id="firebaseConfigInput" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 font-mono text-xs"></textarea>
+        <button id="btnSaveFirebase" type="button" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold cursor-pointer">
+          連線並啟用即時同步
+        </button>
+      </div>
+
+      <div class="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex gap-2">
+          <button id="btnExportJson" type="button" class="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold cursor-pointer">匯出 JSON</button>
+          <label class="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold cursor-pointer">
+            匯入 JSON
+            <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
+          </label>
+        </div>
+        <span id="syncStatusMsg" class="text-xs text-stone-500"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 輕量 Toast 通知 -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-2xl bg-stone-900 text-white text-sm shadow-lg"></div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import { getFirestore, doc, setDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+    const AVATAR_COLORS = ['#0f766e', '#e11d48', '#2563eb', '#d97706', '#7c3aed', '#059669', '#db2777'];
+    const STORAGE_KEYS = {
+      profile: 'timememo_profile_v1',
+      firebaseCfg: 'timememo_fb_cfg_v1',
+      spaceDataPrefix: 'timememo_space_v1_'
+    };
+
+    const urlParams = new URLSearchParams(window.location.search);
+    let currentSpace = (urlParams.get('space') || 'friends-space').trim() || 'friends-space';
+
+    let currentViewYear = new Date().getFullYear();
+    let currentViewMonth = new Date().getMonth();
+    let selectedDateStr = formatDate(new Date());
+    let activeTab = 'all';
+    let authorFilter = 'all';
+    let visibilityFilter = 'all';
+
+    let userProfile = null;
+    let spaceState = { contacts: [], entries: [] };
+    let selectedAvatarColor = AVATAR_COLORS[0];
+
+    let fbUnsubSpace = null;
+    let fbDb = null;
+
+    function formatDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function escapeHtml(str = '') {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // 年份（2020-2035）與月份下拉選單
+    function initYearMonthSelectors() {
+      const yearSel = document.getElementById('yearSelect');
+      const monthSel = document.getElementById('monthSelect');
+      yearSel.innerHTML = '';
+      for (let y = 2020; y <= 2035; y++) {
+        const opt = document.createElement('option');
+        opt.value = y;
+        opt.textContent = `${y} 年`;
+        yearSel.appendChild(opt);
+      }
+      monthSel.innerHTML = '';
+      for (let m = 0; m < 12; m++) {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = `${m + 1} 月`;
+        monthSel.appendChild(opt);
+      }
+      syncSelectors();
+    }
+
+    function syncSelectors() {
+      document.getElementById('yearSelect').value = currentViewYear;
+      document.getElementById('monthSelect').value = currentViewMonth;
+    }
+
+    function renderColorPicker() {
+      const wrap = document.getElementById('avatarColorPicker');
+      wrap.innerHTML = '';
+      AVATAR_COLORS.forEach((c) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-8 h-8 rounded-full transition cursor-pointer ${selectedAvatarColor === c ? 'ring-2 ring-offset-2 ring-stone-900 scale-110' : ''}`;
+        btn.style.backgroundColor = c;
+        btn.addEventListener('click', () => {
+          selectedAvatarColor = c;
+          renderColorPicker();
+        });
+        wrap.appendChild(btn);
+      });
+    }
+
+    function loadProfile() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.profile);
+        if (raw) userProfile = JSON.parse(raw);
+      } catch (_) {}
+
+      updateProfileHeader();
+      if (!userProfile || !userProfile.name) {
+        openProfileModal(true);
+      }
+    }
+
+    function updateProfileHeader() {
+      const avatar = document.getElementById('headerAvatar');
+      const nameEl = document.getElementById('headerUserName');
+      if (userProfile && userProfile.name) {
+        avatar.textContent = userProfile.name.slice(0, 1);
+        avatar.style.backgroundColor = userProfile.color || '#0f766e';
+        nameEl.textContent = userProfile.name;
+      } else {
+        avatar.textContent = '?';
+        avatar.style.backgroundColor = '#78716c';
+        nameEl.textContent = '尚未設定';
+      }
+    }
+
+    function openProfileModal(isMandatory = false) {
+      const modal = document.getElementById('profileModal');
+      const closeBtn = document.getElementById('btnCloseProfile');
+      document.getElementById('profileModalTitle').textContent = isMandatory ? '建立你的個人檔案' : '編輯個人檔案';
+      closeBtn.classList.toggle('hidden', isMandatory);
+      document.getElementById('profileName').value = userProfile?.name || '';
+      document.getElementById('profileNote').value = userProfile?.note || '';
+      selectedAvatarColor = userProfile?.color || AVATAR_COLORS[0];
+      renderColorPicker();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeProfileModal() {
+      const modal = document.getElementById('profileModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function loadLocalSpace() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.spaceDataPrefix + currentSpace);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          spaceState = {
+            contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+            entries: Array.isArray(parsed.entries) ? parsed.entries : []
+          };
+          return;
+        }
+      } catch (_) {}
+      spaceState = { contacts: [], entries: [] };
+    }
+
+    function saveLocalSpace() {
+      localStorage.setItem(STORAGE_KEYS.spaceDataPrefix + currentSpace, JSON.stringify(spaceState));
+    }
+
+    function cleanupFirebaseListeners() {
+      if (fbUnsubSpace) { fbUnsubSpace(); fbUnsubSpace = null; }
+      fbDb = null;
+    }
+
+    function initFirebaseFromStorage() {
+      cleanupFirebaseListeners();
+      const badge = document.getElementById('syncBadge');
+      const rawCfg = localStorage.getItem(STORAGE_KEYS.firebaseCfg);
+      if (rawCfg) {
+        document.getElementById('firebaseConfigInput').value = rawCfg;
+      }
+      if (!rawCfg) {
+        badge.className = 'inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span>本機模式';
+        loadLocalSpace();
+        renderAll();
+        return;
+      }
+
+      try {
+        const cfg = JSON.parse(rawCfg);
+        const appIdSafe = (cfg.projectId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const app = initializeApp(cfg, `tm_${appIdSafe}_${Date.now()}`);
+        fbDb = getFirestore(app);
+
+        badge.className = 'inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span>雲端同步中';
+
+        const spaceDocRef = doc(fbDb, 'timememo_spaces', currentSpace);
+        fbUnsubSpace = onSnapshot(spaceDocRef, (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            spaceState = {
+              contacts: Array.isArray(data.contacts) ? data.contacts : [],
+              entries: Array.isArray(data.entries) ? data.entries : []
+            };
+            saveLocalSpace();
+            renderAll();
+          } else {
+            setDoc(spaceDocRef, { contacts: spaceState.contacts, entries: spaceState.entries }, { merge: true });
+          }
+        }, (err) => {
+          console.error(err);
+          showToast('Firestore 讀取失敗，請檢查規則或設定');
+        });
+      } catch (err) {
+        console.error(err);
+        badge.className = 'inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-medium';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-500"></span>設定有誤';
+        loadLocalSpace();
+        renderAll();
+      }
+    }
+
+    async function persistSpaceState() {
+      saveLocalSpace();
+      renderAll();
+      if (fbDb) {
+        try {
+          const spaceDocRef = doc(fbDb, 'timememo_spaces', currentSpace);
+          await setDoc(spaceDocRef, {
+            contacts: spaceState.contacts,
+            entries: spaceState.entries,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        } catch (err) {
+          console.error(err);
+          showToast('雲端同步失敗，已暫存於本機');
+        }
+      }
+    }
+
+    function canUserViewEntry(entry) {
+      if (!userProfile) return true;
+      if (entry.authorId === userProfile.id) return true;
+      if (entry.visibility !== 'selected') return true;
+      const shared = entry.sharedWith || [];
+      return shared.includes(userProfile.id) || shared.includes(userProfile.name);
+    }
+
+    function matchesFilters(entry) {
+      if (!canUserViewEntry(entry)) return false;
+      if (authorFilter !== 'all' && entry.authorId !== authorFilter) return false;
+      if (visibilityFilter !== 'all' && (entry.visibility || 'group') !== visibilityFilter) return false;
+      return true;
+    }
+
+    function renderAuthorFilterOptions() {
+      const sel = document.getElementById('authorFilter');
+      const authors = new Map();
+      if (userProfile?.id && userProfile?.name) {
+        authors.set(userProfile.id, userProfile.name);
+      }
+      spaceState.entries.forEach((e) => {
+        if (e.authorId && e.authorName) authors.set(e.authorId, e.authorName);
+      });
+      const prev = authorFilter;
+      sel.innerHTML = '<option value="all">全部成員</option>';
+      authors.forEach((name, id) => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      });
+      sel.value = authors.has(prev) ? prev : 'all';
+      authorFilter = sel.value;
+    }
+
+    function renderCalendar() {
+      syncSelectors();
+      document.getElementById('spaceLabel').textContent = currentSpace;
+      const grid = document.getElementById('calendarGrid');
+      grid.innerHTML = '';
+
+      const firstDay = new Date(currentViewYear, currentViewMonth, 1).getDay();
+      const daysInMonth = new Date(currentViewYear, currentViewMonth + 1, 0).getDate();
+      const todayStr = formatDate(new Date());
+
+      for (let i = 0; i < firstDay; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'calendar-cell rounded-2xl bg-stone-50/50 border border-stone-100';
+        grid.appendChild(empty);
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = `${currentViewYear}-${String(currentViewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const dayEntries = spaceState.entries.filter((e) => e.date === dateStr && matchesFilters(e));
+        const isSelected = dateStr === selectedDateStr;
+        const isToday = dateStr === todayStr;
+
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = `calendar-cell text-left p-2 rounded-2xl border transition flex flex-col gap-1 cursor-pointer ${
+          isSelected
+            ? 'border-teal-700 bg-teal-50/60 ring-2 ring-teal-600/20'
+            : 'border-stone-200/80 bg-white hover:bg-stone-50'
+        }`;
+
+        cell.innerHTML = `<div class="flex items-center justify-between"><span class="text-xs sm:text-sm font-semibold ${
+          isToday ? 'w-6 h-6 rounded-full bg-teal-700 text-white flex items-center justify-center' : 'text-stone-800'
+        }">${day}</span></div>`;
+
+        dayEntries.slice(0, 3).forEach((entry) => {
+          const pill = document.createElement('div');
+          const isDiary = entry.type === 'diary';
+          pill.className = `text-[11px] px-1.5 py-0.5 rounded-md truncate font-medium ${
+            isDiary ? 'bg-rose-100 text-rose-800' : 'bg-teal-100 text-teal-900'
+          }`;
+          pill.textContent = `${isDiary ? '📔' : '📅'} ${entry.title}`;
+          cell.appendChild(pill);
+        });
+
+        if (dayEntries.length > 3) {
+          const more = document.createElement('div');
+          more.className = 'text-[10px] text-stone-500 pl-1';
+          more.textContent = `+${dayEntries.length - 3} 筆`;
+          cell.appendChild(more);
+        }
+
+        cell.addEventListener('click', () => {
+          selectedDateStr = dateStr;
+          renderCalendar();
+          renderDayEntries();
+        });
+        grid.appendChild(cell);
+      }
+    }
+
+    function renderDayEntries() {
+      const [y, m, d] = selectedDateStr.split('-');
+      document.getElementById('selectedDateTitle').textContent = `${y} 年 ${Number(m)} 月 ${Number(d)} 日`;
+
+      const list = document.getElementById('dayEntriesList');
+      let entries = spaceState.entries.filter((e) => e.date === selectedDateStr && matchesFilters(e));
+      if (activeTab === 'events') entries = entries.filter((e) => e.type === 'event');
+      if (activeTab === 'diaries') entries = entries.filter((e) => e.type === 'diary');
+
+      if (entries.length === 0) {
+        list.innerHTML = `
+          <div class="text-center py-10 px-4 rounded-2xl bg-stone-50 border border-dashed border-stone-200 text-sm text-stone-500">
+            這天還沒有符合條件的紀錄，點選上方「+ 行程」或「+ 日記」開始吧！
+          </div>`;
+        return;
+      }
+
+      list.innerHTML = entries.map((entry) => {
+        const isDiary = entry.type === 'diary';
+        const isOwner = userProfile && entry.authorId === userProfile.id;
+        return `
+          <article class="rounded-2xl border ${isDiary ? 'border-rose-200/80 bg-rose-50/40' : 'border-teal-200/80 bg-teal-50/40'} p-3.5 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full ${isDiary ? 'bg-rose-100 text-rose-800' : 'bg-teal-100 text-teal-800'}">
+                  ${isDiary ? '私密/分享日記' : '共用行程'}
+                </span>
+                <h4 class="text-sm font-bold text-stone-900 mt-1">${escapeHtml(entry.title)}</h4>
+              </div>
+              ${isOwner ? `
+                <div class="flex items-center gap-1 shrink-0">
+                  <button data-edit="${entry.id}" class="text-xs px-2 py-1 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 cursor-pointer">編輯</button>
+                  <button data-del="${entry.id}" class="text-xs px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-stone-200 cursor-pointer">刪除</button>
+                </div>` : ''}
+            </div>
+            ${entry.time || entry.mood ? `
+              <div class="flex flex-wrap gap-2 text-xs text-stone-600">
+                ${entry.time ? `<span>🕒 ${escapeHtml(entry.time)}</span>` : ''}
+                ${entry.mood ? `<span>🏷️ ${escapeHtml(entry.mood)}</span>` : ''}
+              </div>` : ''}
+            ${entry.content ? `<p class="text-xs sm:text-sm text-stone-700 whitespace-pre-line leading-relaxed">${escapeHtml(entry.content)}</p>` : ''}
+            <div class="flex items-center justify-between text-[11px] text-stone-500 pt-1 border-t border-stone-200/60">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="w-4 h-4 rounded-full text-white text-[10px] flex items-center justify-center font-bold" style="background:${escapeHtml(entry.authorColor || '#0f766e')}">
+                  ${escapeHtml((entry.authorName || '?').slice(0, 1))}
+                </span>
+                ${escapeHtml(entry.authorName || '朋友')}
+              </span>
+              <span>${entry.visibility === 'selected' ? '指定分享' : '群組共用'}</span>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      list.querySelectorAll('[data-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => openEntryModal(null, btn.dataset.edit));
+      });
+      list.querySelectorAll('[data-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          spaceState.entries = spaceState.entries.filter((e) => e.id !== btn.dataset.del);
+          await persistSpaceState();
+          showToast('已刪除紀錄');
+        });
+      });
+    }
+
+    function renderContacts() {
+      document.getElementById('contactCountBadge').textContent = spaceState.contacts.length;
+      const wrap = document.getElementById('contactsList');
+      if (spaceState.contacts.length === 0) {
+        wrap.innerHTML = '<p class="text-sm text-stone-500 text-center py-8">尚未新增聯絡人，點下方按鈕新增朋友。</p>';
+        return;
+      }
+      wrap.innerHTML = spaceState.contacts.map((c) => `
+        <div class="p-3 rounded-2xl border border-stone-200 flex items-center justify-between gap-2">
+          <div>
+            <p class="text-sm font-semibold text-stone-900">${escapeHtml(c.name)}</p>
+            <p class="text-xs text-stone-500">${escapeHtml(c.relation || '朋友')}${c.email ? ` · ${escapeHtml(c.email)}` : ''}</p>
+          </div>
+          <button data-del-contact="${c.id}" class="text-xs text-rose-600 hover:underline cursor-pointer">移除</button>
+        </div>
+      `).join('');
+
+      wrap.querySelectorAll('[data-del-contact]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          spaceState.contacts = spaceState.contacts.filter((c) => c.id !== btn.dataset.delContact);
+          await persistSpaceState();
+          showToast('已移除聯絡人');
+        });
+      });
+    }
+
+    function renderAll() {
+      renderAuthorFilterOptions();
+      renderCalendar();
+      renderDayEntries();
+      renderContacts();
+    }
+
+    function openEntryModal(defaultType = 'event', editId = null) {
+      const modal = document.getElementById('entryModal');
+      const existing = editId ? spaceState.entries.find((e) => e.id === editId) : null;
+
+      document.getElementById('entryModalTitle').textContent = existing ? '編輯紀錄' : '新增紀錄';
+      document.getElementById('entryId').value = existing?.id || '';
+      document.getElementById('entryType').value = existing?.type || defaultType || 'event';
+      document.getElementById('entryDate').value = existing?.date || selectedDateStr;
+      document.getElementById('entryTitle').value = existing?.title || '';
+      document.getElementById('entryTime').value = existing?.time || '';
+      document.getElementById('entryMood').value = existing?.mood || '';
+      document.getElementById('entryContent').value = existing?.content || '';
+      document.getElementById('entryVisibility').value = existing?.visibility || 'group';
+
+      const sharedWrap = document.getElementById('entrySharedContacts');
+      const currentShared = new Set(existing?.sharedWith || []);
+      if (spaceState.contacts.length === 0) {
+        sharedWrap.innerHTML = '<span class="text-xs text-stone-400">尚未新增聯絡人</span>';
+      } else {
+        sharedWrap.innerHTML = spaceState.contacts.map((c) => `
+          <label class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border border-stone-200 bg-stone-50 cursor-pointer">
+            <input type="checkbox" class="shared-contact-cb" value="${escapeHtml(c.id)}" ${currentShared.has(c.id) ? 'checked' : ''} />
+            ${escapeHtml(c.name)}
+          </label>
+        `).join('');
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeEntryModal() {
+      const modal = document.getElementById('entryModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function bindEvents() {
+      document.getElementById('yearSelect').addEventListener('change', (e) => {
+        currentViewYear = Number(e.target.value);
+        renderCalendar();
+      });
+      document.getElementById('monthSelect').addEventListener('change', (e) => {
+        currentViewMonth = Number(e.target.value);
+        renderCalendar();
+      });
+      document.getElementById('btnPrevMonth').addEventListener('click', () => {
+        currentViewMonth--;
+        if (currentViewMonth < 0) { currentViewMonth = 11; currentViewYear--; }
+        renderCalendar();
+      });
+      document.getElementById('btnNextMonth').addEventListener('click', () => {
+        currentViewMonth++;
+        if (currentViewMonth > 11) { currentViewMonth = 0; currentViewYear++; }
+        renderCalendar();
+      });
+      document.getElementById('btnToday').addEventListener('click', () => {
+        const now = new Date();
+        currentViewYear = now.getFullYear();
+        currentViewMonth = now.getMonth();
+        selectedDateStr = formatDate(now);
+        renderAll();
+      });
+
+      document.getElementById('authorFilter').addEventListener('change', (e) => {
+        authorFilter = e.target.value;
+        renderCalendar();
+        renderDayEntries();
+      });
+      document.getElementById('visibilityFilter').addEventListener('change', (e) => {
+        visibilityFilter = e.target.value;
+        renderCalendar();
+        renderDayEntries();
+      });
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeTab = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach((b) => {
+            b.className = 'tab-btn py-1.5 rounded-xl text-xs font-semibold text-stone-600 hover:text-stone-900 cursor-pointer';
+          });
+          btn.className = 'tab-btn py-1.5 rounded-xl text-xs font-semibold bg-white text-stone-900 shadow-sm cursor-pointer';
+          renderDayEntries();
+        });
+      });
+
+      document.getElementById('btnProfile').addEventListener('click', () => openProfileModal(false));
+      document.getElementById('btnCloseProfile').addEventListener('click', closeProfileModal);
+      document.getElementById('profileForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('profileName').value.trim();
+        if (!name) return;
+        userProfile = {
+          id: userProfile?.id || `u_${crypto.randomUUID()}`,
+          name,
+          note: document.getElementById('profileNote').value.trim(),
+          color: selectedAvatarColor
+        };
+        localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(userProfile));
+        updateProfileHeader();
+        closeProfileModal();
+        renderAll();
+        showToast(`歡迎，${name}！`);
+      });
+
+      const openContactModal = () => {
+        document.getElementById('contactForm').reset();
+        const m = document.getElementById('contactModal');
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      };
+      const closeContactModal = () => {
+        const m = document.getElementById('contactModal');
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+      };
+      document.getElementById('btnAddContact').addEventListener('click', openContactModal);
+      document.getElementById('btnDrawerAddContact').addEventListener('click', openContactModal);
+      document.getElementById('btnCloseContact').addEventListener('click', closeContactModal);
+      document.getElementById('btnCancelContact').addEventListener('click', closeContactModal);
+      document.getElementById('contactForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('contactName').value.trim();
+        if (!name) return;
+        spaceState.contacts.push({
+          id: `c_${crypto.randomUUID()}`,
+          name,
+          relation: document.getElementById('contactRelation').value.trim(),
+          email: document.getElementById('contactEmail').value.trim()
+        });
+        await persistSpaceState();
+        closeContactModal();
+        showToast(`已儲存聯絡人：${name}`);
+      });
+
+      const drawer = document.getElementById('contactsDrawer');
+      document.getElementById('btnContactsDrawer').addEventListener('click', () => {
+        drawer.classList.remove('hidden');
+        drawer.classList.add('flex');
+      });
+      document.getElementById('btnCloseDrawer').addEventListener('click', () => {
+        drawer.classList.add('hidden');
+        drawer.classList.remove('flex');
+      });
+
+      document.getElementById('btnNewEvent').addEventListener('click', () => openEntryModal('event'));
+      document.getElementById('btnNewDiary').addEventListener('click', () => openEntryModal('diary'));
+      document.getElementById('btnCloseEntry').addEventListener('click', closeEntryModal);
+      document.getElementById('btnCancelEntry').addEventListener('click', closeEntryModal);
+      document.getElementById('entryForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = document.getElementById('entryId').value || `e_${crypto.randomUUID()}`;
+        const sharedWith = Array.from(document.querySelectorAll('.shared-contact-cb:checked')).map((cb) => cb.value);
+        const record = {
+          id,
+          type: document.getElementById('entryType').value,
+          date: document.getElementById('entryDate').value,
+          title: document.getElementById('entryTitle').value.trim(),
+          time: document.getElementById('entryTime').value,
+          mood: document.getElementById('entryMood').value.trim(),
+          content: document.getElementById('entryContent').value.trim(),
+          visibility: document.getElementById('entryVisibility').value,
+          sharedWith,
+          authorId: userProfile?.id || 'anonymous',
+          authorName: userProfile?.name || '未命名',
+          authorColor: userProfile?.color || '#0f766e'
+        };
+        const idx = spaceState.entries.findIndex((x) => x.id === id);
+        if (idx >= 0) spaceState.entries[idx] = record;
+        else spaceState.entries.push(record);
+
+        selectedDateStr = record.date;
+        const [ry, rm] = record.date.split('-');
+        currentViewYear = Number(ry);
+        currentViewMonth = Number(rm) - 1;
+
+        await persistSpaceState();
+        closeEntryModal();
+        showToast('已儲存紀錄');
+      });
+
+      const syncModal = document.getElementById('syncModal');
+      const refreshShareLink = () => {
+        const u = new URL(window.location.href);
+        u.searchParams.set('space', currentSpace);
+        document.getElementById('spaceInput').value = currentSpace;
+        document.getElementById('shareLinkInput').value = u.toString();
+      };
+      document.getElementById('btnShareSync').addEventListener('click', () => {
+        refreshShareLink();
+        syncModal.classList.remove('hidden');
+        syncModal.classList.add('flex');
+      });
+      document.getElementById('btnCloseSync').addEventListener('click', () => {
+        syncModal.classList.add('hidden');
+        syncModal.classList.remove('flex');
+      });
+      document.getElementById('btnSwitchSpace').addEventListener('click', () => {
+        const next = document.getElementById('spaceInput').value.trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+        if (!next) return;
+        currentSpace = next;
+        const u = new URL(window.location.href);
+        u.searchParams.set('space', currentSpace);
+        window.history.replaceState({}, '', u.toString());
+        refreshShareLink();
+        initFirebaseFromStorage();
+        showToast(`已切換至空間：${currentSpace}`);
+      });
+      document.getElementById('btnCopyLink').addEventListener('click', () => {
+        const input = document.getElementById('shareLinkInput');
+        input.select();
+        document.execCommand('copy');
+        showToast('已複製共用連結');
+      });
+      document.getElementById('btnSaveFirebase').addEventListener('click', () => {
+        const raw = document.getElementById('firebaseConfigInput').value.trim();
+        try {
+          JSON.parse(raw);
+          localStorage.setItem(STORAGE_KEYS.firebaseCfg, raw);
+          initFirebaseFromStorage();
+          showToast('已套用 Firebase 設定');
+        } catch (_) {
+          showToast('JSON 格式不正確，請重新檢查');
+        }
+      });
+      document.getElementById('btnDisconnectFirebase').addEventListener('click', () => {
+        localStorage.removeItem(STORAGE_KEYS.firebaseCfg);
+        document.getElementById('firebaseConfigInput').value = '';
+        initFirebaseFromStorage();
+        showToast('已切回本機模式');
+      });
+
+      document.getElementById('btnExportJson').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify({ space: currentSpace, ...spaceState }, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `timememo-${currentSpace}-${formatDate(new Date())}.json`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        showToast('已匯出 JSON 備份');
+      });
+      document.getElementById('importJsonInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          spaceState = {
+            contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+            entries: Array.isArray(parsed.entries) ? parsed.entries : []
+          };
+          await persistSpaceState();
+          showToast('已匯入備份資料');
+        } catch (_) {
+          showToast('JSON 檔案無法解析');
+        }
+      });
+
+      document.getElementById('btnDismissBanner').addEventListener('click', () => {
+        document.getElementById('infoBanner').classList.add('hidden');
+      });
+    }
+
+    initYearMonthSelectors();
+    bindEvents();
+    loadProfile();
+    initFirebaseFromStorage();
+  </script>
+</body>
+</html>
